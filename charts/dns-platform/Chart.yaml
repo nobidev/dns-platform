@@ -2,7 +2,7 @@ apiVersion: v2
 name: dns-platform
 description: Authoritative DNS platform for Kubernetes and OpenShift - PowerDNS primary, PowerDNS secondary servers, PowerAdmin UI, octoDNS sync to public providers and ExternalDNS
 type: application
-version: 0.1.1
+version: 0.2.0
 appVersion: "5.1.8"
 home: https://github.com/nobidev/dns-platform
 sources:

@@ -54,6 +54,109 @@ pdns:
         return false
       end
 
+# PowerDNS written only by ExternalDNS and RFC 2136 updates (StatefulSet pdns-managed,
+# Services pdns-managed and pdns-managed-api). Its init container creates the listed zones
+# (SOA only), because ExternalDNS does not create zones.
+pdnsManaged:
+  enabled: false
+  # Pre-created Secret with this server's own API key (key: api-key).
+  apiKeySecret: pdns-managed-api
+  # TSIG key imported at start for RFC 2136 updates; secret names a Secret with key secret.
+  tsig:
+    name: ""
+    secret: ""
+  dnssec: false
+  axfrTsig: false
+  # Apex NS records added when a zone is created; keep empty here, so that a sync that reads both
+  # the admin server and this one does not see the apex NS twice.
+  nameservers: []
+  nsTtl: 3600
+  zones: []
+  affinity: {}
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  initResources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+  persistence:
+    size: 1Gi
+    storageClassName: ""
+  networkPolicy:
+    enabled: true
+  # Files of ConfigMap pdns-managed, mounted under /etc/powerdns/server (pdns.conf also at
+  # /etc/powerdns/pdns.conf). The chart adds api.conf.j2, init.sh and zones.
+  config:
+    pdns.conf: |
+      launch=lmdb
+      lmdb-filename=/var/lib/powerdns/pdns.lmdb
+      local-address=0.0.0.0:5353, [::]:5353
+      api=yes
+      webserver=yes
+      webserver-address=0.0.0.0
+      webserver-port=8081
+      webserver-allow-from=10.0.0.0/8
+      socket-dir=/var/run/pdns
+      include-dir=/etc/powerdns/pdns.d
+      default-ttl=300
+      disable-axfr=yes
+
+# Hidden primary written only by octoDNS; pdns-serve transfers its zones (StatefulSet
+# pdns-primary, Services pdns-primary and pdns-primary-api). The init container creates the
+# listed zones, signs them when dnssec is true and allows transfers signed with the tsig key.
+# Set default-soa-content in pdns.conf: the refresh value is how often pdns-serve checks.
+pdnsPrimary:
+  enabled: false
+  apiKeySecret: pdns-primary-api
+  tsig:
+    name: pdns-serve
+    secret: pdns-serve-tsig
+  dnssec: true
+  axfrTsig: true
+  # Apex NS records (absolute names) added when a zone is created. Use exactly the names and TTL of
+  # the source zones: octoDNS refuses a change of the root NS on an existing zone without --force.
+  nameservers: []
+  nsTtl: 3600
+  zones: []
+  affinity: {}
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  initResources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+  persistence:
+    size: 1Gi
+    storageClassName: ""
+  networkPolicy:
+    enabled: true
+  config:
+    pdns.conf: |
+      launch=lmdb
+      lmdb-filename=/var/lib/powerdns/pdns.lmdb
+      local-address=0.0.0.0:5353, [::]:5353
+      api=yes
+      webserver=yes
+      webserver-address=0.0.0.0
+      webserver-port=8081
+      webserver-allow-from=10.0.0.0/8
+      socket-dir=/var/run/pdns
+      include-dir=/etc/powerdns/pdns.d
+      default-ttl=300
+      default-soa-content=ns1.example.com. hostmaster.example.com. 0 60 60 604800 300
+
 # Secondary PowerDNS servers that answer client queries (Deployment and Service pdns-serve).
 pdnsServe:
   enabled: true
@@ -77,8 +180,10 @@ pdnsServe:
       memory: 64Mi
     limits:
       memory: 128Mi
-  # Pre-created Secret with the TSIG secret (key: secret) used to transfer zones from pdns.
+  # Pre-created Secret with the TSIG secret (key: secret) used to transfer zones from the primary.
   tsigSecret: pdns-serve-tsig
+  # Service the zones are transferred from: pdns (the admin server) or pdns-primary.
+  primaryService: pdns
   # Zones to serve as secondary, one per list item.
   zones: []
   service:
@@ -126,31 +231,37 @@ poweradmin:
     annotations: {}
     tlsSecretName: poweradmin-tls
 
-# octoDNS sync to public providers (CronJobs octodns and octodns-arpa, ConfigMap octodns).
+# octoDNS syncs (ConfigMap octodns and one CronJob per entry of jobs).
 octodns:
   enabled: false
-  # Extra files of ConfigMap octodns, rendered as is. Needs octodns.yaml for the sync job and
-  # octodns-arpa.yaml for the arpa job. The chart adds cloudflare_proxy.py and subzones.py.
+  # Extra files of ConfigMap octodns, rendered as is: one octoDNS config per job. The chart adds
+  # cloudflare_proxy.py, subzones.py and public_addresses.py (see README).
   config: {}
-  sync:
-    enabled: true
-    schedule: "*/2 * * * *"
-    suspend: false
-    # Secrets for the providers used in octodns.yaml; set to "" to omit.
-    # googleSecret holds credentials.json, mounted at /var/run/secrets/gcp.
-    googleSecret: google-dns
-    # cloudflareSecret holds api-token, exported as CLOUDFLARE_API_TOKEN.
-    cloudflareSecret: cloudflare-dns
-  arpa:
-    enabled: false
-    schedule: "*/10 * * * *"
-    suspend: false
+  # CronJobs by name; each runs octodns-sync --doit with its configFile. Example:
+  # octodns-public:
+  #   configFile: octodns-public.yaml
+  #   schedule: "*/2 * * * *"
+  #   suspend: false
+  #   # Secret with credentials.json, mounted at /var/run/secrets/gcp; omit if not used.
+  #   googleSecret: google-dns
+  #   # Environment variables from Secrets, referenced in the config as env/<name>.
+  #   env:
+  #   - {name: PDNS_ADMIN_API_KEY, secret: pdns-api, key: api-key}
+  jobs: {}
   resources:
     requests:
       cpu: 50m
       memory: 128Mi
     limits:
       memory: 384Mi
+
+# PrometheusRule dns-platform: alerts when an octoDNS job fails or a CronJob has not succeeded for
+# staleSeconds. Needs kube-state-metrics and a Prometheus that evaluates rules in this namespace.
+alerts:
+  enabled: false
+  labels: {}
+  failedWindowSeconds: 900
+  staleSeconds: 900
 
 # Static records, one DNSEndpoint object per key, read by ExternalDNS (source crd).
 # dnsEndpoints:

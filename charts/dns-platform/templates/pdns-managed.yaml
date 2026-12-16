@@ -1,0 +1,3 @@
+{{- if .Values.pdnsManaged.enabled }}
+{{- include "dns-platform.pdnsServer" (dict "root" . "name" "pdns-managed" "values" .Values.pdnsManaged) }}
+{{- end }}

@@ -1,0 +1,42 @@
+{{- if .Values.alerts.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: dns-platform
+  namespace: {{ .Release.Namespace }}
+  {{- with .Values.alerts.labels }}
+  labels:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  groups:
+  - name: dns-platform
+    rules:
+    # A sync stops on any error, including a name+type that both sources define
+    # (DuplicateRecordException) and a plan over the update/delete thresholds.
+    # kube_*_created metrics are dropped by the OpenShift kube-state-metrics (--metric-denylist).
+    - alert: OctodnsSyncFailed
+      expr: kube_job_status_failed{namespace="{{ .Release.Namespace }}", job_name=~"octodns-.*"} > 0 and on (namespace, job_name) (time() - kube_job_status_start_time{namespace="{{ .Release.Namespace }}", job_name=~"octodns-.*"}) < {{ .Values.alerts.failedWindowSeconds }}
+      labels:
+        severity: warning
+      annotations:
+        summary: octoDNS job {{ "{{ $labels.job_name }}" }} failed
+        description: Read the job log; the zones of this job are not synced until the cause is fixed.
+    - alert: OctodnsSyncStale
+      expr: time() - kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob=~"octodns-.*"} > {{ .Values.alerts.staleSeconds }}
+      for: 5m
+      labels:
+        severity: critical
+      annotations:
+        summary: CronJob {{ "{{ $labels.cronjob }}" }} has not succeeded for more than {{ .Values.alerts.staleSeconds }} seconds
+        description: The DNS data this job pushes is stale (suspended, failing or not scheduled).
+    # a CronJob that was scheduled but has never succeeded has no last_successful_time
+    - alert: OctodnsSyncNeverSucceeded
+      expr: kube_cronjob_status_last_schedule_time{namespace="{{ .Release.Namespace }}", cronjob=~"octodns-.*"} unless on (namespace, cronjob) kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob=~"octodns-.*"}
+      for: {{ .Values.alerts.staleSeconds }}s
+      labels:
+        severity: critical
+      annotations:
+        summary: CronJob {{ "{{ $labels.cronjob }}" }} has never succeeded
+        description: The DNS data of this job has never been pushed; read the job logs.
+{{- end }}

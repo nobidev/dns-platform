@@ -2,13 +2,22 @@
 
 An authoritative DNS platform for Kubernetes and OpenShift.
 
-- `pdns`: primary PowerDNS (LMDB backend, HTTP API, TSIG-protected dynamic updates), StatefulSet.
-- `pdns-serve`: secondary PowerDNS servers that serve client queries (Deployment, Service of type LoadBalancer).
-- `poweradmin`: PowerAdmin web UI (SQLite on a PVC), optional Ingress.
-- `octodns`, `octodns-arpa`: CronJobs that sync zones from `pdns` to public providers (Google Cloud DNS, Cloudflare) and generate PTR records.
-- `external-dns`: ExternalDNS installed by Flux (`HelmRepository` and `HelmRelease`), plus static records as `DNSEndpoint` objects.
+Every server has exactly one writer:
 
-Object names are fixed (`pdns`, `pdns-api`, `pdns-serve`, `poweradmin`, `octodns`, `octodns-arpa`, `external-dns`);
+- `pdns` (admin): PowerDNS edited by people through Poweradmin (LMDB backend, HTTP API), StatefulSet.
+- `pdns-managed`: PowerDNS written only by ExternalDNS and RFC 2136 updates (for example cert-manager DNS-01),
+  StatefulSet. Its init container creates the zones, because ExternalDNS does not create zones.
+- `pdns-primary`: hidden primary written only by octoDNS, optionally DNSSEC-signed, StatefulSet.
+- `pdns-serve`: secondary PowerDNS servers that serve client queries and transfer their zones from
+  `pdnsServe.primaryService` (Deployment, Service of type LoadBalancer).
+- `poweradmin`: PowerAdmin web UI for `pdns` (SQLite on a PVC), optional Ingress.
+- `octodns.jobs`: CronJobs that merge `pdns` and `pdns-managed` and push the result to `pdns-primary` and to public
+  providers (Google Cloud DNS, Cloudflare), and generate PTR records.
+- `external-dns`: ExternalDNS installed by Flux (`HelmRepository` and `HelmRelease`), plus static records as `DNSEndpoint` objects.
+- `alerts`: PrometheusRule that alerts when an octoDNS job fails or a CronJob has not succeeded for a while.
+
+Object names are fixed (`pdns`, `pdns-api`, `pdns-managed`, `pdns-managed-api`, `pdns-primary`, `pdns-primary-api`,
+`pdns-serve`, `poweradmin`, `octodns`, `external-dns`, `dns-platform`), except the CronJobs, named after the keys of `octodns.jobs`;
 everything is created in the release namespace. The chart adds no labels of its own and only one annotation (`helm.sh/resource-policy: keep`, see
 `keepOnUninstall`), so objects that already exist with the same manifests can be adopted with
 `helm upgrade --install --take-ownership` (see "Adopting existing objects").
@@ -19,10 +28,12 @@ Secrets are not created by the chart; create them in the release namespace first
 
 | Secret | Keys | Used by |
 | --- | --- | --- |
-| `pdns-api` (value `apiKeySecret`) | `api-key` | pdns, poweradmin, octodns, octodns-arpa, ExternalDNS |
-| `pdns-serve-tsig` (value `pdnsServe.tsigSecret`) | `secret` | pdns-serve init container |
-| `google-dns` (value `octodns.sync.googleSecret`) | `credentials.json` | octodns |
-| `cloudflare-dns` (value `octodns.sync.cloudflareSecret`) | `api-token` | octodns |
+| `pdns-api` (value `apiKeySecret`) | `api-key` | pdns, poweradmin, octoDNS jobs that read it |
+| `pdns-managed-api` (value `pdnsManaged.apiKeySecret`) | `api-key` | pdns-managed, ExternalDNS, octoDNS jobs that read it |
+| `pdns-primary-api` (value `pdnsPrimary.apiKeySecret`) | `api-key` | pdns-primary, octoDNS jobs that write it |
+| `pdns-serve-tsig` (values `pdnsServe.tsigSecret`, `pdnsPrimary.tsig.secret`) | `secret` | pdns-serve and pdns-primary init containers |
+| value `pdnsManaged.tsig.secret`, if set | `secret` | pdns-managed init container (RFC 2136 TSIG key) |
+| Secrets named in `octodns.jobs.*.env` and `.googleSecret` | as referenced | octoDNS jobs |
 | `poweradmin` (value `poweradmin.secret`) | `admin-password`, `session-key` | poweradmin |
 
 The TLS Secret of the Ingress (`poweradmin.ingress.tlsSecretName`) is expected to be issued by cert-manager.
@@ -80,11 +91,21 @@ These are site specific and stay in a plain manifest:
 | `pdnsServe.affinity` | pod anti-affinity per host | Pod `affinity`, merged with site values. |
 | `pdnsServe.resources`, `pdnsServe.initResources` | see `values.yaml` | Resources of the server and of the `zones` init container. |
 | `pdnsServe.tsigSecret` | `pdns-serve-tsig` | Secret with the TSIG secret (key `secret`). |
+| `pdnsServe.primaryService` | `pdns` | Service the zones are transferred from (`pdns` or `pdns-primary`). |
 | `pdnsServe.zones` | `[]` | Zones served as secondary, one per item (file `zones` of the ConfigMap). |
 | `pdnsServe.service.type` | `LoadBalancer` | Service type. |
 | `pdnsServe.service.externalTrafficPolicy` | `Local` | External traffic policy. |
 | `pdnsServe.service.annotations` | `{}` | Service annotations (for example MetalLB). |
 | `pdnsServe.networkPolicy.enabled` | `true` | NetworkPolicy `pdns-serve` (DNS from anywhere). |
+| `pdnsManaged.enabled`, `pdnsPrimary.enabled` | `false` | Render ConfigMap, Services, StatefulSet and NetworkPolicy of the server. |
+| `pdnsManaged.apiKeySecret`, `pdnsPrimary.apiKeySecret` | `pdns-managed-api`, `pdns-primary-api` | Secret with the server's own API key (key `api-key`). |
+| `*.tsig.name`, `*.tsig.secret` | managed: empty; primary: `pdns-serve`, `pdns-serve-tsig` | TSIG key imported by the init container. |
+| `*.dnssec` | managed: `false`; primary: `true` | Sign every listed zone that is not signed yet (`pdnsutil zone secure`). |
+| `*.axfrTsig` | managed: `false`; primary: `true` | Allow zone transfers signed with the TSIG key. |
+| `*.zones` | `[]` | Zones the init container creates (SOA from `default-soa-content`) when missing. |
+| `*.nameservers`, `*.nsTtl` | `[]`, `3600` | Apex NS records (absolute names) added to a zone when the init container creates it. On the primary, use the names and TTL of the source zones, because octoDNS refuses a root NS change on an existing zone without `--force`; keep it empty on `pdns-managed`, so that a sync reading both servers does not see the apex NS twice. |
+| `*.affinity`, `*.resources`, `*.initResources`, `*.persistence`, `*.networkPolicy.enabled` | see `values.yaml` | As for `pdns`. |
+| `*.config` | see `values.yaml` | Files mounted under `/etc/powerdns/server`; `pdns.conf` is also `/etc/powerdns/pdns.conf`. On the primary, `default-soa-content` sets the SOA refresh, which is how often `pdns-serve` checks for changes (no NOTIFY, because pod addresses change). |
 | `poweradmin.enabled` | `true` | Render PVC, Deployment, Service (and optional Ingress, NetworkPolicy). |
 | `poweradmin.secret` | `poweradmin` | Secret with `admin-password` and `session-key`. |
 | `poweradmin.applicationUrl` | `https://dns.example.com` | External URL (`PA_APPLICATION_URL`). |
@@ -100,14 +121,11 @@ These are site specific and stay in a plain manifest:
 | `poweradmin.ingress.annotations` | `{}` | Ingress annotations (for example `cert-manager.io/cluster-issuer`). |
 | `poweradmin.ingress.tlsSecretName` | `poweradmin-tls` | TLS Secret name. |
 | `octodns.enabled` | `false` | Render ConfigMap `octodns` and the CronJobs. |
-| `octodns.config` | `{}` | Extra files of ConfigMap `octodns`; provide `octodns.yaml` and, for the arpa job, `octodns-arpa.yaml`. The chart adds `subzones.py` (a PowerDNS provider that merges child zones into the parent) and `cloudflare_proxy.py` (a processor that proxies all records). |
-| `octodns.sync.enabled` | `true` | Render CronJob `octodns`. |
-| `octodns.sync.schedule`, `octodns.sync.suspend` | `*/2 * * * *`, `false` | Schedule and suspend flag. |
-| `octodns.sync.googleSecret` | `google-dns` | Secret mounted at `/var/run/secrets/gcp`; empty omits the volume. |
-| `octodns.sync.cloudflareSecret` | `cloudflare-dns` | Secret exported as `CLOUDFLARE_API_TOKEN`; empty omits it. |
-| `octodns.arpa.enabled` | `false` | Render CronJob `octodns-arpa`. |
-| `octodns.arpa.schedule`, `octodns.arpa.suspend` | `*/10 * * * *`, `false` | Schedule and suspend flag. |
-| `octodns.resources` | see `values.yaml` | Resources of both jobs. |
+| `octodns.config` | `{}` | Extra files of ConfigMap `octodns`: one octoDNS config per job. The chart adds `subzones.py` (a PowerDNS provider that merges child zones into the parent), `cloudflare_proxy.py` (a processor that proxies all records) and `public_addresses.py` (processor `public_addresses.PublicAddresses`: split horizon for the public push; it replaces private A/AAAA values listed in its `addresses` map with public ones, drops other private values, records left empty and same-zone CNAME/ALIAS records that point to a dropped name; option `private_ranges` defaults to RFC 1918, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8, fc00::/7 and fe80::/10). |
+| `octodns.jobs` | `{}` | CronJobs by name. Each runs `octodns-sync --doit` with `configFile`; keys `schedule`, `suspend`, `googleSecret` (mounted at `/var/run/secrets/gcp`) and `env` (list of `name`, `secret`, `key`). |
+| `octodns.resources` | see `values.yaml` | Resources of every job. |
+| `alerts.enabled`, `.labels` | `false`, `{}` | PrometheusRule `dns-platform` and its labels. |
+| `alerts.failedWindowSeconds`, `.staleSeconds` | `900`, `900` | How long a failed job keeps `OctodnsSyncFailed` firing; age of the last success that fires `OctodnsSyncStale`, and how long a scheduled CronJob may go without any success before `OctodnsSyncNeverSucceeded`. |
 | `dnsEndpoints` | `{}` | Map of DNSEndpoint name to its `spec.endpoints` list. Each key becomes one object. |
 | `externalDns.enabled` | `false` | Render the Flux `HelmRepository` and `HelmRelease` `external-dns`. |
 | `externalDns.repository.interval`, `.url` | `24h`, upstream chart repository | Flux source. |

@@ -54,6 +54,8 @@ spec:
     metadata:
       labels:
         app: pdns
+      annotations:
+        checksum/config: {{ toYaml .Values.pdns.config | sha256sum }}
     spec:
       {{- with .Values.pdns.affinity }}
       affinity:

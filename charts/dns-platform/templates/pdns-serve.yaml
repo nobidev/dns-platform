@@ -7,7 +7,8 @@ metadata:
 data:
   {{- $zones := "" }}
   {{- range .Values.pdnsServe.zones }}{{ $zones = printf "%s%s\n" $zones . }}{{ end }}
-  {{- dict "pdns.conf" (.Files.Get "files/serve-pdns.conf") "zones" $zones "init.sh" (tpl (.Files.Get "files/init.sh") .) "ready.sh" (.Files.Get "files/ready.sh") | toYaml | nindent 2 }}
+  {{- $data := dict "pdns.conf" (.Files.Get "files/serve-pdns.conf") "zones" $zones "init.sh" (tpl (.Files.Get "files/init.sh") .) "ready.sh" (.Files.Get "files/ready.sh") }}
+  {{- toYaml $data | nindent 2 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -23,6 +24,8 @@ spec:
     metadata:
       labels:
         app: pdns-serve
+      annotations:
+        checksum/config: {{ toYaml $data | sha256sum }}
     spec:
       {{- with .Values.pdnsServe.affinity }}
       affinity:

@@ -1,8 +1,12 @@
 # dns-platform
 
-Helm chart for an authoritative DNS platform on Kubernetes and OpenShift: a PowerDNS primary,
-PowerDNS secondary servers behind a LoadBalancer, the PowerAdmin web UI, octoDNS synchronisation
-to public providers (Google Cloud DNS, Cloudflare) and ExternalDNS.
+Helm chart for an authoritative DNS platform on Kubernetes and OpenShift, built from PowerDNS
+servers that each have exactly one writer: an admin server edited through the PowerAdmin web UI and,
+as optional components, a managed server written only by ExternalDNS and cert-manager (RFC 2136) and
+an optionally DNSSEC-signed hidden primary written only by octoDNS. Secondary servers behind a
+LoadBalancer transfer their zones from the server named in `pdnsServe.primaryService` (the admin
+server by default, typically the hidden primary when it is enabled), and octoDNS can also
+synchronise the zones to public providers (Google Cloud DNS, Cloudflare).
 
 The chart is in [`charts/dns-platform`](charts/dns-platform); its README lists the prerequisites,
 values and installation steps.
