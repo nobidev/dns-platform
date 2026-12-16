@@ -1,0 +1,41 @@
+{{- if .Values.externalDns.enabled }}
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: external-dns
+  namespace: {{ .Release.Namespace }}
+spec:
+  interval: {{ .Values.externalDns.repository.interval }}
+  url: {{ .Values.externalDns.repository.url }}
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: external-dns
+  namespace: {{ .Release.Namespace }}
+  {{- if .Values.keepOnUninstall }}
+  annotations:
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  interval: {{ .Values.externalDns.release.interval }}
+  chart:
+    spec:
+      chart: external-dns
+      version: {{ .Values.externalDns.release.chartVersion }}
+      sourceRef:
+        kind: HelmRepository
+        name: external-dns
+  {{- with .Values.externalDns.release.driftDetectionMode }}
+  driftDetection:
+    mode: {{ . }}
+  {{- end }}
+  install:
+    crds: CreateReplace
+    disableTakeOwnership: true
+  upgrade:
+    crds: CreateReplace
+    disableTakeOwnership: true
+  values:
+    {{- toYaml .Values.externalDns.release.values | nindent 4 }}
+{{- end }}

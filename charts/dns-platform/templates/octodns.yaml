@@ -1,0 +1,170 @@
+{{- if .Values.octodns.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: octodns
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: octodns
+data:
+  {{- merge (dict "cloudflare_proxy.py" (.Files.Get "files/cloudflare_proxy.py") "subzones.py" (.Files.Get "files/subzones.py")) .Values.octodns.config | toYaml | nindent 2 }}
+{{- if .Values.octodns.sync.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: octodns
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: octodns
+spec:
+  schedule: {{ .Values.octodns.sync.schedule | quote }}
+  suspend: {{ .Values.octodns.sync.suspend }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app: octodns
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: octodns
+            image: {{ .Values.images.octodns }}
+            command:
+            - octodns-sync
+            - --config-file
+            - /etc/octodns/octodns.yaml
+            - --doit
+            env:
+            - name: HOME
+              value: /tmp
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: PYTHONPATH
+              value: /etc/octodns
+            - name: PDNS_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.apiKeySecret }}
+                  key: api-key
+            {{- with .Values.octodns.sync.cloudflareSecret }}
+            - name: CLOUDFLARE_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: api-token
+            {{- end }}
+            resources:
+              {{- toYaml .Values.octodns.resources | nindent 14 }}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                - ALL
+            volumeMounts:
+            - name: config
+              mountPath: /etc/octodns
+            {{- if .Values.octodns.sync.googleSecret }}
+            - name: gcp
+              mountPath: /var/run/secrets/gcp
+              readOnly: true
+            {{- end }}
+            - name: tmp
+              mountPath: /tmp
+          volumes:
+          - name: config
+            configMap:
+              name: octodns
+          {{- with .Values.octodns.sync.googleSecret }}
+          - name: gcp
+            secret:
+              secretName: {{ . }}
+          {{- end }}
+          - name: tmp
+            emptyDir:
+              sizeLimit: 64Mi
+{{- end }}
+{{- if .Values.octodns.arpa.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: octodns-arpa
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: octodns
+spec:
+  schedule: {{ .Values.octodns.arpa.schedule | quote }}
+  suspend: {{ .Values.octodns.arpa.suspend }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app: octodns
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: octodns-arpa
+            image: {{ .Values.images.octodns }}
+            command:
+            - octodns-sync
+            - --config-file
+            - /etc/octodns/octodns-arpa.yaml
+            - --doit
+            env:
+            - name: HOME
+              value: /tmp
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: PYTHONPATH
+              value: /etc/octodns
+            - name: PDNS_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.apiKeySecret }}
+                  key: api-key
+            resources:
+              {{- toYaml .Values.octodns.resources | nindent 14 }}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                - ALL
+            volumeMounts:
+            - name: config
+              mountPath: /etc/octodns
+            - name: tmp
+              mountPath: /tmp
+          volumes:
+          - name: config
+            configMap:
+              name: octodns
+          - name: tmp
+            emptyDir:
+              sizeLimit: 64Mi
+{{- end }}
+{{- end }}

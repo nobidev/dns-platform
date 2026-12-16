@@ -1,0 +1,187 @@
+# Default values of the dns-platform chart. All site data (zones, records, IPs, hostnames,
+# provider settings) is empty or a placeholder here; supply your own values file.
+
+# Container images. Pin a digest in your site values (repo:tag@sha256:...).
+images:
+  pdns: docker.io/powerdns/pdns-auth-51:5.1.8
+  poweradmin: docker.io/poweradmin/poweradmin:4.5.1
+  octodns: docker.io/octodns/octodns:2026.12
+
+# Name of the pre-created Secret that holds the PowerDNS API key (key: api-key).
+# Used by pdns, poweradmin, octoDNS and ExternalDNS.
+apiKeySecret: pdns-api
+
+# Primary PowerDNS (StatefulSet pdns, Services pdns and pdns-api).
+pdns:
+  enabled: true
+  replicas: 1
+  # Pod affinity, rendered as is under spec.template.spec.affinity.
+  affinity: {}
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  persistence:
+    size: 2Gi
+    # Empty = cluster default storage class.
+    storageClassName: ""
+  networkPolicy:
+    enabled: true
+  # Files of ConfigMap pdns, rendered as is. api.conf.j2 is a template of the container image;
+  # its {{ PDNS_API_KEY }} is filled by the image from the environment, not by Helm.
+  config:
+    pdns.conf: |
+      launch=lmdb
+      lmdb-filename=/var/lib/powerdns/pdns.lmdb
+      local-address=0.0.0.0:5353, [::]:5353
+      api=yes
+      webserver=yes
+      webserver-address=0.0.0.0
+      webserver-port=8081
+      webserver-allow-from=10.0.0.0/8
+      socket-dir=/var/run/pdns
+      include-dir=/etc/powerdns/pdns.d
+      default-ttl=300
+      dnsupdate=yes
+      allow-dnsupdate-from=10.0.0.0/8
+      lua-dnsupdate-policy-script=/etc/powerdns/dnsupdate-policy.lua
+    api.conf.j2: "api-key={{ PDNS_API_KEY }}\n"
+    dnsupdate-policy.lua: |
+      -- Replace with your dynamic update policy (zones, source networks, TSIG key names).
+      function updatepolicy(input)
+        return false
+      end
+
+# Secondary PowerDNS servers that answer client queries (Deployment and Service pdns-serve).
+pdnsServe:
+  enabled: true
+  replicas: 2
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchLabels:
+            app: pdns-serve
+        topologyKey: kubernetes.io/hostname
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  initResources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+  # Pre-created Secret with the TSIG secret (key: secret) used to transfer zones from pdns.
+  tsigSecret: pdns-serve-tsig
+  # Zones to serve as secondary, one per list item.
+  zones: []
+  service:
+    type: LoadBalancer
+    externalTrafficPolicy: Local
+    # For example MetalLB: metallb.io/address-pool, metallb.io/loadBalancerIPs.
+    annotations: {}
+  networkPolicy:
+    enabled: true
+
+# Web UI (Deployment, Service, PVC, NetworkPolicy and Ingress poweradmin).
+poweradmin:
+  enabled: true
+  # Pre-created Secret with keys admin-password and session-key.
+  secret: poweradmin
+  # External URL of the UI.
+  applicationUrl: https://dns.example.com
+  dns:
+    ns1: ns1.example.com
+    ns2: ns2.example.com
+    hostmaster: hostmaster.example.com
+    ttl: 300
+  admin:
+    username: admin
+  mfa:
+    enabled: true
+    enforced: true
+  lockoutEnabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+  persistence:
+    size: 1Gi
+    storageClassName: ""
+  # NetworkPolicy that admits the OpenShift router and host-network traffic only.
+  networkPolicy:
+    enabled: true
+  ingress:
+    enabled: false
+    host: dns.example.com
+    # For example cert-manager.io/cluster-issuer.
+    annotations: {}
+    tlsSecretName: poweradmin-tls
+
+# octoDNS sync to public providers (CronJobs octodns and octodns-arpa, ConfigMap octodns).
+octodns:
+  enabled: false
+  # Extra files of ConfigMap octodns, rendered as is. Needs octodns.yaml for the sync job and
+  # octodns-arpa.yaml for the arpa job. The chart adds cloudflare_proxy.py and subzones.py.
+  config: {}
+  sync:
+    enabled: true
+    schedule: "*/2 * * * *"
+    suspend: false
+    # Secrets for the providers used in octodns.yaml; set to "" to omit.
+    # googleSecret holds credentials.json, mounted at /var/run/secrets/gcp.
+    googleSecret: google-dns
+    # cloudflareSecret holds api-token, exported as CLOUDFLARE_API_TOKEN.
+    cloudflareSecret: cloudflare-dns
+  arpa:
+    enabled: false
+    schedule: "*/10 * * * *"
+    suspend: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+
+# Static records, one DNSEndpoint object per key, read by ExternalDNS (source crd).
+# dnsEndpoints:
+#   hosts:
+#   - dnsName: host.example.com
+#     recordType: A
+#     recordTTL: 300
+#     targets: [192.0.2.10]
+dnsEndpoints: {}
+
+# ExternalDNS through Flux (HelmRepository and HelmRelease). Needs the Flux source and helm controllers.
+externalDns:
+  enabled: false
+  repository:
+    interval: 24h
+    url: https://kubernetes-sigs.github.io/external-dns/
+  release:
+    interval: 1h
+    chartVersion: 1.24.0
+    # Flux drift detection mode (enabled, warn or disabled); empty leaves it unset.
+    driftDetectionMode: ""
+    # Values of the external-dns chart, rendered as is.
+    values: {}
+
+# OpenShift only: RoleBinding that lets a service account use the nonroot-v2 SCC.
+openshift:
+  sccRoleBinding:
+    enabled: false
+    # Service account of ExternalDNS (its fullnameOverride).
+    serviceAccount: external-dns
+
+# Keep the Poweradmin database PVC and the ExternalDNS HelmRelease when the release is uninstalled or
+# when they leave the chart (annotation helm.sh/resource-policy: keep); remove them by hand then.
+keepOnUninstall: true

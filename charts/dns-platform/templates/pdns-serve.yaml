@@ -1,0 +1,164 @@
+{{- if .Values.pdnsServe.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pdns-serve
+  namespace: {{ .Release.Namespace }}
+data:
+  {{- $zones := "" }}
+  {{- range .Values.pdnsServe.zones }}{{ $zones = printf "%s%s\n" $zones . }}{{ end }}
+  {{- dict "pdns.conf" (.Files.Get "files/serve-pdns.conf") "zones" $zones "init.sh" (tpl (.Files.Get "files/init.sh") .) "ready.sh" (.Files.Get "files/ready.sh") | toYaml | nindent 2 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pdns-serve
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: {{ .Values.pdnsServe.replicas }}
+  selector:
+    matchLabels:
+      app: pdns-serve
+  template:
+    metadata:
+      labels:
+        app: pdns-serve
+    spec:
+      {{- with .Values.pdnsServe.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+      - name: zones
+        image: {{ .Values.images.pdns }}
+        command:
+        - /bin/sh
+        - /etc/powerdns/serve/init.sh
+        env:
+        - name: TSIG_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.pdnsServe.tsigSecret }}
+              key: secret
+        resources:
+          {{- toYaml .Values.pdnsServe.initResources | nindent 10 }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: config
+          mountPath: /etc/powerdns/pdns.conf
+          subPath: pdns.conf
+        - name: config
+          mountPath: /etc/powerdns/serve
+        - name: tmp
+          mountPath: /tmp
+        - name: data
+          mountPath: /var/lib/powerdns
+      containers:
+      - name: pdns
+        image: {{ .Values.images.pdns }}
+        ports:
+        - name: dns-udp
+          protocol: UDP
+          containerPort: 5353
+        - name: dns-tcp
+          protocol: TCP
+          containerPort: 5353
+        readinessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - /etc/powerdns/serve/ready.sh
+          periodSeconds: 10
+          timeoutSeconds: 25
+        livenessProbe:
+          tcpSocket:
+            port: 5353
+          initialDelaySeconds: 30
+          periodSeconds: 20
+        resources:
+          {{- toYaml .Values.pdnsServe.resources | nindent 10 }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: config
+          mountPath: /etc/powerdns/pdns.conf
+          subPath: pdns.conf
+        - name: config
+          mountPath: /etc/powerdns/serve
+        - name: run
+          mountPath: /var/run/pdns
+        - name: tmp
+          mountPath: /tmp
+        - name: data
+          mountPath: /var/lib/powerdns
+      volumes:
+      - name: config
+        configMap:
+          name: pdns-serve
+      - name: run
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: tmp
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: data
+        emptyDir:
+          sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pdns-serve
+  namespace: {{ .Release.Namespace }}
+  {{- with .Values.pdnsServe.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.pdnsServe.service.type }}
+  externalTrafficPolicy: {{ .Values.pdnsServe.service.externalTrafficPolicy }}
+  selector:
+    app: pdns-serve
+  ports:
+  - name: dns-udp
+    protocol: UDP
+    port: 53
+    targetPort: 5353
+  - name: dns-tcp
+    protocol: TCP
+    port: 53
+    targetPort: 5353
+{{- if .Values.pdnsServe.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pdns-serve
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: pdns-serve
+  policyTypes:
+  - Ingress
+  ingress:
+  - ports:
+    - protocol: UDP
+      port: 5353
+    - protocol: TCP
+      port: 5353
+{{- end }}
+{{- end }}

@@ -1,0 +1,173 @@
+{{- if .Values.pdns.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pdns
+  namespace: {{ .Release.Namespace }}
+data:
+  {{- toYaml .Values.pdns.config | nindent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pdns
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app: pdns
+  ports:
+  - name: dns-udp
+    protocol: UDP
+    port: 53
+    targetPort: 5353
+  - name: dns-tcp
+    protocol: TCP
+    port: 53
+    targetPort: 5353
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pdns-api
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app: pdns
+  ports:
+  - name: api
+    protocol: TCP
+    port: 8081
+    targetPort: 8081
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: pdns
+  namespace: {{ .Release.Namespace }}
+spec:
+  serviceName: pdns
+  replicas: {{ .Values.pdns.replicas }}
+  selector:
+    matchLabels:
+      app: pdns
+  template:
+    metadata:
+      labels:
+        app: pdns
+    spec:
+      {{- with .Values.pdns.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: pdns
+        image: {{ .Values.images.pdns }}
+        env:
+        - name: TEMPLATE_FILES
+          value: api
+        - name: PDNS_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.apiKeySecret }}
+              key: api-key
+        ports:
+        - name: dns-udp
+          protocol: UDP
+          containerPort: 5353
+        - name: dns-tcp
+          protocol: TCP
+          containerPort: 5353
+        - name: api
+          protocol: TCP
+          containerPort: 8081
+        readinessProbe:
+          tcpSocket:
+            port: 5353
+          periodSeconds: 10
+        livenessProbe:
+          tcpSocket:
+            port: 5353
+          initialDelaySeconds: 30
+          periodSeconds: 20
+        resources:
+          {{- toYaml .Values.pdns.resources | nindent 10 }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: config
+          mountPath: /etc/powerdns/pdns.conf
+          subPath: pdns.conf
+        - name: config
+          mountPath: /etc/powerdns/templates.d/api.j2
+          subPath: api.conf.j2
+        - name: config
+          mountPath: /etc/powerdns/dnsupdate-policy.lua
+          subPath: dnsupdate-policy.lua
+        - name: conf-d
+          mountPath: /etc/powerdns/pdns.d
+        - name: run
+          mountPath: /var/run/pdns
+        - name: tmp
+          mountPath: /tmp
+        - name: data
+          mountPath: /var/lib/powerdns
+      volumes:
+      - name: config
+        configMap:
+          name: pdns
+      - name: conf-d
+        emptyDir:
+          medium: Memory
+          sizeLimit: 1Mi
+      - name: run
+        emptyDir:
+          sizeLimit: 1Mi
+      - name: tmp
+        emptyDir:
+          sizeLimit: 64Mi
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      {{- with .Values.pdns.persistence.storageClassName }}
+      storageClassName: {{ . }}
+      {{- end }}
+      resources:
+        requests:
+          storage: {{ .Values.pdns.persistence.size }}
+{{- if .Values.pdns.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pdns
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: pdns
+  policyTypes:
+  - Ingress
+  ingress:
+  - ports:
+    - protocol: UDP
+      port: 5353
+    - protocol: TCP
+      port: 5353
+  - from:
+    - podSelector: {}
+    ports:
+    - protocol: TCP
+      port: 8081
+{{- end }}
+{{- end }}

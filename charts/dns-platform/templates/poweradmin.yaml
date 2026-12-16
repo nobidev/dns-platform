@@ -1,0 +1,197 @@
+{{- if .Values.poweradmin.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: poweradmin-db
+  namespace: {{ .Release.Namespace }}
+  {{- if .Values.keepOnUninstall }}
+  annotations:
+    helm.sh/resource-policy: keep
+  {{- end }}
+  labels:
+    app: poweradmin
+spec:
+  accessModes:
+  - ReadWriteOnce
+  {{- with .Values.poweradmin.persistence.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.poweradmin.persistence.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: poweradmin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: poweradmin
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: poweradmin
+  template:
+    metadata:
+      labels:
+        app: poweradmin
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: poweradmin
+        image: {{ .Values.images.poweradmin }}
+        env:
+        - name: SERVER_PORT
+          value: "8080"
+        - name: DB_TYPE
+          value: sqlite
+        - name: DB_FILE
+          value: /db/pdns.db
+        - name: PA_DNS_BACKEND
+          value: api
+        - name: PA_PDNS_API_URL
+          value: http://pdns-api.{{ .Release.Namespace }}.svc:8081
+        - name: PA_PDNS_SERVER_NAME
+          value: localhost
+        - name: PA_PDNS_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.apiKeySecret }}
+              key: api-key
+        - name: PA_APPLICATION_URL
+          value: {{ .Values.poweradmin.applicationUrl | quote }}
+        - name: PA_SESSION_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.poweradmin.secret }}
+              key: session-key
+        - name: DNS_NS1
+          value: {{ .Values.poweradmin.dns.ns1 | quote }}
+        - name: DNS_NS2
+          value: {{ .Values.poweradmin.dns.ns2 | quote }}
+        - name: DNS_HOSTMASTER
+          value: {{ .Values.poweradmin.dns.hostmaster | quote }}
+        - name: PA_DNS_TTL
+          value: {{ .Values.poweradmin.dns.ttl | quote }}
+        - name: PA_CREATE_ADMIN
+          value: "true"
+        - name: PA_ADMIN_USERNAME
+          value: {{ .Values.poweradmin.admin.username | quote }}
+        - name: PA_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.poweradmin.secret }}
+              key: admin-password
+        - name: PA_MFA_ENABLED
+          value: {{ .Values.poweradmin.mfa.enabled | quote }}
+        - name: PA_MFA_ENFORCED
+          value: {{ .Values.poweradmin.mfa.enforced | quote }}
+        - name: PA_LOCKOUT_ENABLED
+          value: {{ .Values.poweradmin.lockoutEnabled | quote }}
+        ports:
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /login
+            port: http
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /login
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 20
+        resources:
+          {{- toYaml .Values.poweradmin.resources | nindent 10 }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: db
+          mountPath: /db
+      volumes:
+      - name: db
+        persistentVolumeClaim:
+          claimName: poweradmin-db
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: poweradmin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: poweradmin
+spec:
+  selector:
+    app: poweradmin
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+{{- if .Values.poweradmin.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: poweradmin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: poweradmin
+  {{- with .Values.poweradmin.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  tls:
+  - hosts:
+    - {{ .Values.poweradmin.ingress.host }}
+    secretName: {{ .Values.poweradmin.ingress.tlsSecretName }}
+  rules:
+  - host: {{ .Values.poweradmin.ingress.host }}
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: poweradmin
+            port:
+              name: http
+{{- end }}
+{{- if .Values.poweradmin.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: poweradmin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: poweradmin
+spec:
+  podSelector:
+    matchLabels:
+      app: poweradmin
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          policy-group.network.openshift.io/host-network: ""
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: openshift-ingress
+    ports:
+    - protocol: TCP
+      port: 8080
+{{- end }}
+{{- end }}

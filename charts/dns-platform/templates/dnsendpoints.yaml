@@ -1,0 +1,13 @@
+{{- range $name, $endpoints := .Values.dnsEndpoints }}
+---
+apiVersion: externaldns.k8s.io/v1alpha1
+kind: DNSEndpoint
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: external-dns
+spec:
+  endpoints:
+  {{- toYaml $endpoints | nindent 2 }}
+{{- end }}
