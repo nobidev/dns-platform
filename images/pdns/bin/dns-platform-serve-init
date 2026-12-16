@@ -1,0 +1,26 @@
+#!/bin/sh
+# Copyright 2026 NobiDev
+# SPDX-License-Identifier: Apache-2.0
+#
+# Prepares the LMDB database of a pdns-serve replica: imports the TSIG key pdns-serve and
+# creates each zone as a secondary of the hidden primary, with TSIG-signed transfers.
+#
+# Environment:
+#   PRIMARY_HOST  DNS name of the primary's Service (resolved once, at start)
+#   TSIG_SECRET   base64 HMAC-SHA256 secret of the TSIG key pdns-serve
+#   ZONES_FILE    one zone name per line (default /etc/powerdns/serve/zones)
+set -eu
+
+ZONES_FILE=${ZONES_FILE:-/etc/powerdns/serve/zones}
+: "${PRIMARY_HOST:?PRIMARY_HOST is required}"
+
+# word splitting on purpose: the first field of getent is the address
+# shellcheck disable=SC2046
+set -- $(getent hosts "$PRIMARY_HOST")
+primary=${1:?cannot resolve $PRIMARY_HOST}
+pdnsutil tsigkey import pdns-serve hmac-sha256 "${TSIG_SECRET:?TSIG_SECRET is required}" >/dev/null
+while IFS= read -r z; do
+  [ -n "$z" ] || continue
+  pdnsutil zone list "$z" >/dev/null 2>&1 || pdnsutil zone create-secondary "$z" "$primary"
+  pdnsutil tsigkey activate "$z" pdns-serve secondary
+done < "$ZONES_FILE"

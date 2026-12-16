@@ -1,11 +1,16 @@
 # Default values of the dns-platform chart. All site data (zones, records, IPs, hostnames,
 # provider settings) is empty or a placeholder here; supply your own values file.
 
-# Container images. Pin a digest in your site values (repo:tag@sha256:...).
+# Container images. pdns and octodns default to the dns-platform images of this chart version,
+# <registry>/dns-platform-<name>:<chart version>; set a full reference to override one (pin a digest
+# with repo:tag@sha256:...). An override must provide the same commands: dns-platform-server-init,
+# dns-platform-serve-init and dns-platform-serve-ready in pdns; octodns-sync and the dns_platform
+# Python package in octodns.
 images:
-  pdns: docker.io/powerdns/pdns-auth-51:5.1.8
+  registry: ghcr.io/nobidev
+  pdns: ""
+  octodns: ""
   poweradmin: docker.io/poweradmin/poweradmin:4.5.1
-  octodns: docker.io/octodns/octodns:2026.12
 
 # Name of the pre-created Secret that holds the PowerDNS API key (key: api-key).
 # Used by pdns, poweradmin, octoDNS and ExternalDNS.
@@ -91,7 +96,7 @@ pdnsManaged:
   networkPolicy:
     enabled: true
   # Files of ConfigMap pdns-managed, mounted under /etc/powerdns/server (pdns.conf also at
-  # /etc/powerdns/pdns.conf). The chart adds api.conf.j2, init.sh and zones.
+  # /etc/powerdns/pdns.conf). The chart adds api.conf.j2 and zones.
   config:
     pdns.conf: |
       launch=lmdb
@@ -234,8 +239,9 @@ poweradmin:
 # octoDNS syncs (ConfigMap octodns and one CronJob per entry of jobs).
 octodns:
   enabled: false
-  # Extra files of ConfigMap octodns, rendered as is: one octoDNS config per job. The chart adds
-  # cloudflare_proxy.py, subzones.py and public_addresses.py (see README).
+  # Files of ConfigMap octodns (mounted at /etc/octodns, also on PYTHONPATH), rendered as is: one
+  # octoDNS config per job. The image provides dns_platform.public_addresses.PublicAddresses,
+  # dns_platform.cloudflare_proxy.ProxyAll and dns_platform.subzones.PowerDnsWithSubzones (see README).
   config: {}
   # CronJobs by name; each runs octodns-sync --doit with its configFile. Example:
   # octodns-public:

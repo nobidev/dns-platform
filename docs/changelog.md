@@ -1,0 +1,36 @@
+# Changelog
+
+## 1.0.0
+
+- New container image `dns-platform-pdns`: PowerDNS Authoritative 5.1.8 with the commands
+  `dns-platform-server-init`, `dns-platform-serve-init` and `dns-platform-serve-ready`, which
+  replace the scripts that the chart used to ship in its ConfigMaps.
+- New container image `dns-platform-octodns`: octoDNS 1.22.0 with the PowerDNS, Cloudflare and
+  Google Cloud DNS providers and the Python package `dns_platform`.
+- `images.pdns` and `images.octodns` default to these images of the chart version; new value
+  `images.registry`.
+- The octoDNS extensions moved into the image and were renamed:
+  `subzones.PowerDnsWithSubzones` → `dns_platform.subzones.PowerDnsWithSubzones`,
+  `cloudflare_proxy.ProxyAll` → `dns_platform.cloudflare_proxy.ProxyAll`,
+  `public_addresses.PublicAddresses` → `dns_platform.public_addresses.PublicAddresses`.
+  Update the class names in your octoDNS configs.
+- `ProxyAll` accepts the `lenient` argument (no more warning from octoDNS).
+- The init container rejects an `nsTtl` that is not a positive integer.
+- Releases: Helm repository on GitHub Pages, OCI chart and images on `ghcr.io/nobidev`,
+  documentation site.
+
+### Upgrading from 0.2.0
+
+1. Remove `images.pdns` and `images.octodns` overrides that point to upstream images (or replace
+   them with the new images pinned by digest).
+2. Rename the extension classes in `octodns.config`.
+3. `helm upgrade`. The PowerDNS pods restart with the new image; data volumes are kept.
+
+## 0.2.0
+
+- One writer per PowerDNS server: admin (`pdns`), `pdns-managed` and the DNSSEC-signed hidden
+  primary `pdns-primary`; octoDNS jobs and alerts.
+
+## 0.1.1
+
+- First version of the chart in this repository (no release artifacts).

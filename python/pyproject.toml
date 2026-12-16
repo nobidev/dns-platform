@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dns-platform"
+dynamic = ["version"]
+description = "octoDNS extensions of the dns-platform Helm chart: split horizon, Cloudflare proxy and PowerDNS child zones"
+readme = "README.md"
+license = "Apache-2.0"
+authors = [{ name = "NobiDev" }]
+requires-python = ">=3.10"
+dependencies = [
+  "octodns>=1.22,<2",
+  "octodns-powerdns>=1.2,<2",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://nobidev.github.io/dns-platform/"
+Source = "https://github.com/nobidev/dns-platform"
+
+[tool.setuptools.dynamic]
+version = { attr = "dns_platform.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"

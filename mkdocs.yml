@@ -1,0 +1,58 @@
+site_name: dns-platform
+site_description: Authoritative DNS platform for Kubernetes and OpenShift
+site_url: https://nobidev.github.io/dns-platform/
+repo_url: https://github.com/nobidev/dns-platform
+repo_name: nobidev/dns-platform
+edit_uri: edit/main/docs/
+copyright: Copyright 2026 NobiDev. Licensed under the Apache License, Version 2.0.
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Overview: index.md
+  - Architecture: architecture.md
+  - Data flows: data-flows.md
+  - Split horizon: split-horizon.md
+  - DNSSEC: dnssec.md
+  - Installation: installation.md
+  - Configuration: configuration.md
+  - Operations: operations.md
+  - Container images: images.md
+  - Releasing: releasing.md
+  - Changelog: changelog.md

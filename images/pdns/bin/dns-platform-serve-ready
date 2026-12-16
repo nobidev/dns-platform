@@ -1,0 +1,19 @@
+#!/bin/sh
+# Copyright 2026 NobiDev
+# SPDX-License-Identifier: Apache-2.0
+#
+# Readiness check of a pdns-serve replica: every zone answers its SOA authoritatively
+# (NOERROR with the AA flag) on the local server.
+#
+# Environment:
+#   ZONES_FILE  one zone name per line (default /etc/powerdns/serve/zones)
+#   DNS_PORT    local port of the server (default 5353)
+set -eu
+
+ZONES_FILE=${ZONES_FILE:-/etc/powerdns/serve/zones}
+DNS_PORT=${DNS_PORT:-5353}
+
+while IFS= read -r z; do
+  [ -n "$z" ] || continue
+  timeout 3 sdig 127.0.0.1 "$DNS_PORT" "$z" SOA | grep -q '^Rcode: 0 (No Error).* AA: 1,' || exit 1
+done < "$ZONES_FILE"

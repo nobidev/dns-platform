@@ -1,0 +1,5 @@
+# octoDNS and the providers installed in the dns-platform-octodns image.
+octodns==1.22.0
+octodns-powerdns==1.2.0
+octodns-cloudflare==2.0.1
+octodns-googlecloud==1.1.0

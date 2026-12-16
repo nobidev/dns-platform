@@ -1,0 +1,7 @@
+# Python build and test output
+build/
+*.egg-info/
+__pycache__/
+.venv/
+# MkDocs output
+/site/

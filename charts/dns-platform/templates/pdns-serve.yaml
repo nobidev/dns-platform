@@ -7,7 +7,7 @@ metadata:
 data:
   {{- $zones := "" }}
   {{- range .Values.pdnsServe.zones }}{{ $zones = printf "%s%s\n" $zones . }}{{ end }}
-  {{- $data := dict "pdns.conf" (.Files.Get "files/serve-pdns.conf") "zones" $zones "init.sh" (tpl (.Files.Get "files/init.sh") .) "ready.sh" (.Files.Get "files/ready.sh") }}
+  {{- $data := dict "pdns.conf" (.Files.Get "files/serve-pdns.conf") "zones" $zones }}
   {{- toYaml $data | nindent 2 }}
 ---
 apiVersion: apps/v1
@@ -37,11 +37,12 @@ spec:
           type: RuntimeDefault
       initContainers:
       - name: zones
-        image: {{ .Values.images.pdns }}
+        image: {{ include "dns-platform.image" (dict "root" . "name" "pdns") }}
         command:
-        - /bin/sh
-        - /etc/powerdns/serve/init.sh
+        - dns-platform-serve-init
         env:
+        - name: PRIMARY_HOST
+          value: {{ .Values.pdnsServe.primaryService }}.{{ .Release.Namespace }}.svc.cluster.local
         - name: TSIG_SECRET
           valueFrom:
             secretKeyRef:
@@ -67,7 +68,7 @@ spec:
           mountPath: /var/lib/powerdns
       containers:
       - name: pdns
-        image: {{ .Values.images.pdns }}
+        image: {{ include "dns-platform.image" (dict "root" . "name" "pdns") }}
         ports:
         - name: dns-udp
           protocol: UDP
@@ -78,8 +79,7 @@ spec:
         readinessProbe:
           exec:
             command:
-            - /bin/sh
-            - /etc/powerdns/serve/ready.sh
+            - dns-platform-serve-ready
           periodSeconds: 10
           timeoutSeconds: 25
         livenessProbe:

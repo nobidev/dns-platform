@@ -1,16 +1,38 @@
+#!/bin/sh
 # Copyright 2026 NobiDev
 # SPDX-License-Identifier: Apache-2.0
-set -eu
+#
 # Prepares the LMDB database of pdns-managed or pdns-primary before the server starts:
 # imports the TSIG key, creates missing zones (SOA from default-soa-content, plus the apex NS
 # records in NAMESERVERS with NS_TTL), and optionally signs them and allows TSIG-signed zone
 # transfers.
+#
+# Environment:
+#   ZONES_FILE   one zone name per line (default /etc/powerdns/server/zones)
+#   TSIG_NAME    TSIG key name; empty for none
+#   TSIG_SECRET  base64 HMAC-SHA256 secret of TSIG_NAME
+#   NAMESERVERS  space-separated apex NS names for new zones; empty for none
+#   NS_TTL       TTL of those NS records (positive integer)
+#   DNSSEC       yes to sign every zone
+#   AXFR_TSIG    yes to allow zone transfers signed with TSIG_NAME
+set -eu
+
+ZONES_FILE=${ZONES_FILE:-/etc/powerdns/server/zones}
+TSIG_NAME=${TSIG_NAME:-}
+NAMESERVERS=${NAMESERVERS:-}
+NS_TTL=${NS_TTL:-3600}
+DNSSEC=${DNSSEC:-no}
+AXFR_TSIG=${AXFR_TSIG:-no}
+
+case $NS_TTL in
+  '' | *[!0-9]* | 0 | 0*) echo "NS_TTL must be a positive integer, got '$NS_TTL'" >&2; exit 1 ;;
+esac
 if [ "$AXFR_TSIG" = yes ] && [ -z "$TSIG_NAME" ]; then
-  echo "axfrTsig needs tsig.name" >&2
+  echo "AXFR_TSIG=yes needs TSIG_NAME" >&2
   exit 1
 fi
 if [ -n "$TSIG_NAME" ]; then
-  pdnsutil tsigkey import "$TSIG_NAME" hmac-sha256 "$TSIG_SECRET" >/dev/null
+  pdnsutil tsigkey import "$TSIG_NAME" hmac-sha256 "${TSIG_SECRET:?TSIG_SECRET is required with TSIG_NAME}" >/dev/null
 fi
 while IFS= read -r z; do
   [ -n "$z" ] || continue
@@ -19,6 +41,7 @@ while IFS= read -r z; do
     pdnsutil metadata set "$z" SOA-EDIT-API DEFAULT
     if [ -n "$NAMESERVERS" ]; then
       # unquoted on purpose: one argument per name server
+      # shellcheck disable=SC2086
       pdnsutil rrset add "$z" "$z." NS "$NS_TTL" $NAMESERVERS >/dev/null
     fi
   fi
@@ -28,4 +51,4 @@ while IFS= read -r z; do
   if [ "$AXFR_TSIG" = yes ]; then
     pdnsutil tsigkey activate "$z" "$TSIG_NAME" primary >/dev/null
   fi
-done < /etc/powerdns/server/zones
+done < "$ZONES_FILE"

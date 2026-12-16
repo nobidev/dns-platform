@@ -9,7 +9,7 @@ and pdns-primary. Arguments: root (the chart context), name, values (the server'
 {{- $v := .values -}}
 {{- $zones := "" -}}
 {{- range $v.zones }}{{ $zones = printf "%s%s\n" $zones . }}{{ end -}}
-{{- $data := merge (dict "api.conf.j2" ($root.Files.Get "files/api.conf.j2") "init.sh" ($root.Files.Get "files/server-init.sh") "zones" $zones) $v.config -}}
+{{- $data := merge (dict "api.conf.j2" ($root.Files.Get "files/api.conf.j2") "zones" $zones) $v.config -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -78,10 +78,9 @@ spec:
           type: RuntimeDefault
       initContainers:
       - name: init
-        image: {{ $root.Values.images.pdns }}
+        image: {{ include "dns-platform.image" (dict "root" $root "name" "pdns") }}
         command:
-        - /bin/sh
-        - /etc/powerdns/server/init.sh
+        - dns-platform-server-init
         env:
         - name: TSIG_NAME
           value: {{ $v.tsig.name | quote }}
@@ -120,7 +119,7 @@ spec:
           mountPath: /var/lib/powerdns
       containers:
       - name: pdns
-        image: {{ $root.Values.images.pdns }}
+        image: {{ include "dns-platform.image" (dict "root" $root "name" "pdns") }}
         env:
         - name: TEMPLATE_FILES
           value: api

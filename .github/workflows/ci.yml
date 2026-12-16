@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  HELM_VERSION: v4.3.3
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  versions:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/check-versions.sh
+
+  python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -r images/octodns/requirements.txt './python[test]'
+      - run: pytest python
+
+  shellcheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: shellcheck -s sh images/pdns/bin/*
+      - run: shellcheck scripts/*.sh
+
+  helm:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - run: helm lint --strict charts/dns-platform
+      - run: helm lint --strict charts/dns-platform -f ci/values-full.yaml
+      - run: helm template dns-platform charts/dns-platform -n dns-system -f ci/values-full.yaml > /dev/null
+
+  images:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - name: pdns
+            context: images/pdns
+            file: images/pdns/Dockerfile
+          - name: octodns
+            context: .
+            file: images/octodns/Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: dns-platform-${{ matrix.name }}:ci
+      - name: Smoke test
+        run: |
+          if [ "${{ matrix.name }}" = pdns ]; then
+            docker run --rm --entrypoint /bin/sh dns-platform-pdns:ci -c \
+              'for c in dns-platform-server-init dns-platform-serve-init dns-platform-serve-ready pdnsutil sdig getent timeout; do command -v "$c" || exit 1; done'
+          else
+            docker run --rm dns-platform-octodns:ci --version
+            docker run --rm --entrypoint python dns-platform-octodns:ci -c \
+              'import dns_platform.public_addresses, dns_platform.cloudflare_proxy, dns_platform.subzones'
+          fi
+
+  docs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install -r docs/requirements.txt
+      - run: mkdocs build --strict

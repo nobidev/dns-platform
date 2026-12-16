@@ -1,0 +1,115 @@
+# Test values for CI: every component enabled, documentation addresses only (RFC 5737, RFC 2606).
+pdnsManaged:
+  enabled: true
+  zones: [k8s.example.com]
+pdnsPrimary:
+  enabled: true
+  nameservers: [ns1.example.com., ns2.example.com.]
+  zones: [example.com, k8s.example.com, 2.0.192.in-addr.arpa]
+pdnsServe:
+  primaryService: pdns-primary
+  zones: [example.com, k8s.example.com, 2.0.192.in-addr.arpa]
+  service:
+    annotations:
+      metallb.io/loadBalancerIPs: 192.0.2.53
+poweradmin:
+  ingress:
+    enabled: true
+octodns:
+  enabled: true
+  config:
+    octodns-internal.yaml: |
+      manager:
+        max_workers: 1
+      providers:
+        admin:
+          class: octodns_powerdns.PowerDnsProvider
+          host: pdns-api.dns-system.svc
+          api_key: env/PDNS_ADMIN_API_KEY
+        managed:
+          class: octodns_powerdns.PowerDnsProvider
+          host: pdns-managed-api.dns-system.svc
+          api_key: env/PDNS_MANAGED_API_KEY
+        primary:
+          class: octodns_powerdns.PowerDnsProvider
+          host: pdns-primary-api.dns-system.svc
+          api_key: env/PDNS_PRIMARY_API_KEY
+      processors:
+        extdns-owner:
+          class: octodns.processor.filter.NameRejectlistFilter
+          rejectlist: ['/^_extdns([.-]|$)/']
+      zones:
+        example.com.:
+          sources: [admin, managed]
+          processors: [extdns-owner]
+          targets: [primary]
+        k8s.example.com.:
+          sources: [admin, managed]
+          processors: [extdns-owner]
+          targets: [primary]
+    octodns-public.yaml: |
+      manager:
+        max_workers: 1
+      providers:
+        admin:
+          class: dns_platform.subzones.PowerDnsWithSubzones
+          subzones:
+            example.com.: [k8s.example.com.]
+          host: pdns-api.dns-system.svc
+          api_key: env/PDNS_ADMIN_API_KEY
+        managed:
+          class: dns_platform.subzones.PowerDnsWithSubzones
+          subzones:
+            example.com.: [k8s.example.com.]
+          host: pdns-managed-api.dns-system.svc
+          api_key: env/PDNS_MANAGED_API_KEY
+        cloudflare:
+          class: octodns_cloudflare.CloudflareProvider
+          token: env/CLOUDFLARE_TOKEN
+      processors:
+        extdns-owner:
+          class: octodns.processor.filter.NameRejectlistFilter
+          rejectlist: ['/^_extdns([.-]|$)/']
+        public-addresses:
+          class: dns_platform.public_addresses.PublicAddresses
+          addresses:
+            10.0.0.10: 192.0.2.10
+        private-reject:
+          class: octodns.processor.filter.NetworkValueRejectlistFilter
+          rejectlist: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10]
+        proxy:
+          class: dns_platform.cloudflare_proxy.ProxyAll
+      zones:
+        example.com.:
+          sources: [admin, managed]
+          processors: [extdns-owner, public-addresses, private-reject, proxy]
+          targets: [cloudflare]
+  jobs:
+    octodns-internal:
+      configFile: octodns-internal.yaml
+      schedule: "*/2 * * * *"
+      env:
+      - {name: PDNS_ADMIN_API_KEY, secret: pdns-api, key: api-key}
+      - {name: PDNS_MANAGED_API_KEY, secret: pdns-managed-api, key: api-key}
+      - {name: PDNS_PRIMARY_API_KEY, secret: pdns-primary-api, key: api-key}
+    octodns-public:
+      configFile: octodns-public.yaml
+      schedule: "1-59/2 * * * *"
+      googleSecret: google-dns
+      env:
+      - {name: PDNS_ADMIN_API_KEY, secret: pdns-api, key: api-key}
+      - {name: PDNS_MANAGED_API_KEY, secret: pdns-managed-api, key: api-key}
+      - {name: CLOUDFLARE_TOKEN, secret: cloudflare-dns, key: token}
+alerts:
+  enabled: true
+dnsEndpoints:
+  hosts:
+  - dnsName: host.k8s.example.com
+    recordType: A
+    recordTTL: 300
+    targets: [192.0.2.20]
+externalDns:
+  enabled: true
+openshift:
+  sccRoleBinding:
+    enabled: true

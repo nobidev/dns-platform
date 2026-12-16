@@ -2,13 +2,21 @@ apiVersion: v2
 name: dns-platform
 description: Authoritative DNS platform for Kubernetes and OpenShift - PowerDNS primary, PowerDNS secondary servers, PowerAdmin UI, octoDNS sync to public providers and ExternalDNS
 type: application
-version: 0.2.0
+version: 1.0.0
 appVersion: "5.1.8"
-home: https://github.com/nobidev/dns-platform
+home: https://nobidev.github.io/dns-platform/
 sources:
 - https://github.com/nobidev/dns-platform
 maintainers:
 - name: NobiDev
   url: https://nobidev.com
+icon: https://nobidev.github.io/dns-platform/assets/logo.svg
 annotations:
   artifacthub.io/license: Apache-2.0
+  artifacthub.io/images: |
+    - name: dns-platform-pdns
+      image: ghcr.io/nobidev/dns-platform-pdns:1.0.0
+    - name: dns-platform-octodns
+      image: ghcr.io/nobidev/dns-platform-octodns:1.0.0
+    - name: poweradmin
+      image: docker.io/poweradmin/poweradmin:4.5.1

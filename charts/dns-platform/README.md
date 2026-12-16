@@ -1,6 +1,7 @@
 # dns-platform
 
-An authoritative DNS platform for Kubernetes and OpenShift.
+An authoritative DNS platform for Kubernetes and OpenShift. Documentation:
+<https://nobidev.github.io/dns-platform/>.
 
 Every server has exactly one writer:
 
@@ -74,9 +75,10 @@ These are site specific and stay in a plain manifest:
 
 | Value | Default | Description |
 | --- | --- | --- |
-| `images.pdns` | `docker.io/powerdns/pdns-auth-51:5.1.8` | PowerDNS Authoritative image (pdns, pdns-serve). Pin a digest. |
+| `images.registry` | `ghcr.io/nobidev` | Registry of the default `pdns` and `octodns` images, `<registry>/dns-platform-<name>:<chart version>`. |
+| `images.pdns` | `""` | PowerDNS image of all PowerDNS servers; empty = `dns-platform-pdns` of this chart version (PowerDNS Authoritative 5.1 with the init and readiness commands). An override must provide `dns-platform-server-init`, `dns-platform-serve-init` and `dns-platform-serve-ready`. Pin a digest. |
+| `images.octodns` | `""` | octoDNS image of the jobs; empty = `dns-platform-octodns` of this chart version (octoDNS, the PowerDNS, Cloudflare and Google Cloud DNS providers and the `dns_platform` package). Pin a digest. |
 | `images.poweradmin` | `docker.io/poweradmin/poweradmin:4.5.1` | PowerAdmin image. |
-| `images.octodns` | `docker.io/octodns/octodns:2026.12` | octoDNS image; must contain the providers used in the config. |
 | `apiKeySecret` | `pdns-api` | Secret with the PowerDNS API key (key `api-key`). |
 | `pdns.enabled` | `true` | Render ConfigMap, Services, StatefulSet and NetworkPolicy `pdns`. |
 | `pdns.replicas` | `1` | StatefulSet replicas. |
@@ -121,7 +123,7 @@ These are site specific and stay in a plain manifest:
 | `poweradmin.ingress.annotations` | `{}` | Ingress annotations (for example `cert-manager.io/cluster-issuer`). |
 | `poweradmin.ingress.tlsSecretName` | `poweradmin-tls` | TLS Secret name. |
 | `octodns.enabled` | `false` | Render ConfigMap `octodns` and the CronJobs. |
-| `octodns.config` | `{}` | Extra files of ConfigMap `octodns`: one octoDNS config per job. The chart adds `subzones.py` (a PowerDNS provider that merges child zones into the parent), `cloudflare_proxy.py` (a processor that proxies all records) and `public_addresses.py` (processor `public_addresses.PublicAddresses`: split horizon for the public push; it replaces private A/AAAA values listed in its `addresses` map with public ones, drops other private values, records left empty and same-zone CNAME/ALIAS records that point to a dropped name; option `private_ranges` defaults to RFC 1918, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8, fc00::/7 and fe80::/10). |
+| `octodns.config` | `{}` | Files of ConfigMap `octodns`, mounted at `/etc/octodns` (also on `PYTHONPATH`): one octoDNS config per job. The image provides the source `dns_platform.subzones.PowerDnsWithSubzones` (a PowerDNS provider that merges child zones into the parent), the processor `dns_platform.cloudflare_proxy.ProxyAll` (proxies all records) and the processor `dns_platform.public_addresses.PublicAddresses` (split horizon for the public push; it replaces private A/AAAA values listed in its `addresses` map with public ones, drops other private values, records left empty and same-zone CNAME/ALIAS records that point to a dropped name; option `private_ranges` defaults to RFC 1918, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8, fc00::/7 and fe80::/10). |
 | `octodns.jobs` | `{}` | CronJobs by name. Each runs `octodns-sync --doit` with `configFile`; keys `schedule`, `suspend`, `googleSecret` (mounted at `/var/run/secrets/gcp`) and `env` (list of `name`, `secret`, `key`). |
 | `octodns.resources` | see `values.yaml` | Resources of every job. |
 | `alerts.enabled`, `.labels` | `false`, `{}` | PrometheusRule `dns-platform` and its labels. |
@@ -139,9 +141,27 @@ These are site specific and stay in a plain manifest:
 Config file values (`pdns.config`, `octodns.config`) are inserted as data, so `{{ ... }}` inside them (for example the
 Jinja template `api.conf.j2`) is not interpreted by Helm.
 
-## Example
+## Installing
 
-    helm upgrade --install dns-platform ./dns-platform -n dns-system -f my-values.yaml
+From the Helm repository on GitHub Pages:
+
+    helm repo add dns-platform https://nobidev.github.io/dns-platform
+    helm upgrade --install dns-platform dns-platform/dns-platform --version 1.0.0 -n dns-system -f my-values.yaml
+
+Or from the OCI registry:
+
+    helm upgrade --install dns-platform oci://ghcr.io/nobidev/charts/dns-platform --version 1.0.0 -n dns-system -f my-values.yaml
+
+## Upgrading from 0.x
+
+- The scripts moved from the ConfigMaps into the `dns-platform-pdns` image, and the octoDNS extensions into the
+  `dns-platform-octodns` image. `images.pdns` and `images.octodns` now default to these images; remove overrides
+  that point to upstream images, or replace them with the new images pinned by digest.
+- Rename the extension classes in your octoDNS configs: `subzones.PowerDnsWithSubzones` becomes
+  `dns_platform.subzones.PowerDnsWithSubzones`, `cloudflare_proxy.ProxyAll` becomes
+  `dns_platform.cloudflare_proxy.ProxyAll`, and `public_addresses.PublicAddresses` becomes
+  `dns_platform.public_addresses.PublicAddresses`.
+- `*.nsTtl` must be a positive integer; the init container stops otherwise.
 
 ## License
 

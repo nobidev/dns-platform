@@ -1,5 +1,12 @@
 # Copyright 2026 NobiDev
 # SPDX-License-Identifier: Apache-2.0
+"""PowerDNS source that folds child zones into their parent.
+
+A public provider holds one zone per domain, while PowerDNS may hold child zones (for example
+a zone delegated to cert-manager or ExternalDNS). PowerDnsWithSubzones reads each child zone
+listed in `subzones` and adds its records to the parent, without the child apex NS records.
+"""
+
 from octodns.record import Record
 from octodns.zone import Zone
 from octodns_powerdns import PowerDnsProvider

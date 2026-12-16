@@ -67,7 +67,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: pdns
-        image: {{ .Values.images.pdns }}
+        image: {{ include "dns-platform.image" (dict "root" . "name" "pdns") }}
         env:
         - name: TEMPLATE_FILES
           value: api
