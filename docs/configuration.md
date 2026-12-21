@@ -120,6 +120,12 @@ Give `pdns-managed` a TSIG key (`pdnsManaged.tsig.name`, `.secret`) and a Lua up
 `pdns.conf` that allows that key to change `_acme-challenge` records only. Configure an RFC 2136
 solver with `nameserver` set to the `pdns-managed` Service.
 
+For RFC 2136 clients outside the cluster, such as hypervisors that request their own
+certificates, add a separate key in `pdnsManaged.extraTsigKeys` and allow it in the Lua policy only
+for the names those clients own. Expose `pdns-managed` to them with a Service of your own (for
+example a LoadBalancer with `externalTrafficPolicy: Local`), and check the client address in the
+policy where the client addresses are known.
+
 cert-manager uses its recursive name servers both to find the zone of a challenge record and to
 check propagation. Publicly, child zones are folded into their parent, so public resolvers alone
 would make cert-manager send the update for `example.com` instead of `k8s.example.com`, which

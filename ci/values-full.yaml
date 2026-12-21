@@ -2,6 +2,12 @@
 pdnsManaged:
   enabled: true
   zones: [k8s.example.com]
+  tsig:
+    name: cert-manager
+    secret: pdns-managed-tsig
+  extraTsigKeys:
+  - name: hypervisors
+    secret: pdns-managed-tsig-hypervisors
 pdnsPrimary:
   enabled: true
   nameservers: [ns1.example.com., ns2.example.com.]

@@ -10,6 +10,19 @@ and pdns-primary. Arguments: root (the chart context), name, values (the server'
 {{- $zones := "" -}}
 {{- range $v.zones }}{{ $zones = printf "%s%s\n" $zones . }}{{ end -}}
 {{- $data := merge (dict "api.conf.j2" ($root.Files.Get "files/api.conf.j2") "zones" $zones) $v.config -}}
+{{- $tsigSecrets := list $v.apiKeySecret (ternary $v.tsig.secret "" (not (empty $v.tsig.name))) -}}
+{{- $extraNames := dict -}}
+{{- range $i, $k := $v.extraTsigKeys -}}
+{{- if not (regexMatch "^[A-Za-z0-9]([A-Za-z0-9.-]{0,61}[A-Za-z0-9])?$" (toString $k.name)) -}}
+{{- fail (printf "%s.extraTsigKeys[%d].name must be a DNS label or name, got %q" $name $i (toString $k.name)) -}}
+{{- end -}}
+{{- if not $k.secret }}{{ fail (printf "%s.extraTsigKeys[%d].secret is required" $name $i) }}{{ end -}}
+{{- if or (hasKey $extraNames $k.name) (eq $k.name $v.tsig.name) -}}
+{{- fail (printf "%s: TSIG key %s is listed twice" $name $k.name) -}}
+{{- end -}}
+{{- $_ := set $extraNames $k.name true -}}
+{{- $tsigSecrets = append $tsigSecrets $k.secret -}}
+{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -55,7 +68,7 @@ kind: StatefulSet
 metadata:
   name: {{ $name }}
   namespace: {{ $root.Release.Namespace }}
-  {{- with include "dns-platform.reloaderAnnotations" (dict "root" $root "secrets" (list $v.apiKeySecret (ternary $v.tsig.secret "" (not (empty $v.tsig.name))))) }}
+  {{- with include "dns-platform.reloaderAnnotations" (dict "root" $root "secrets" $tsigSecrets) }}
   {{- . | nindent 2 }}
   {{- end }}
 spec:
@@ -120,6 +133,40 @@ spec:
           mountPath: /tmp
         - name: data
           mountPath: /var/lib/powerdns
+      {{- range $i, $k := $v.extraTsigKeys }}
+      - name: tsig-extra-{{ $i }}
+        image: {{ include "dns-platform.image" (dict "root" $root "name" "pdns") }}
+        command:
+        - /bin/sh
+        - -c
+        - pdnsutil tsigkey import "$TSIG_NAME" hmac-sha256 "$TSIG_SECRET" >/dev/null
+        env:
+        - name: TSIG_NAME
+          value: {{ $k.name | quote }}
+        - name: TSIG_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: {{ $k.secret }}
+              key: secret
+        resources:
+          {{- toYaml $v.initResources | nindent 10 }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: config
+          mountPath: /etc/powerdns/pdns.conf
+          subPath: pdns.conf
+        - name: config
+          mountPath: /etc/powerdns/server
+        - name: tmp
+          mountPath: /tmp
+        - name: data
+          mountPath: /var/lib/powerdns
+      {{- end }}
       containers:
       - name: pdns
         image: {{ include "dns-platform.image" (dict "root" $root "name" "pdns") }}

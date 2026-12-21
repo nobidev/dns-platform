@@ -88,6 +88,11 @@ pdnsManaged:
   tsig:
     name: ""
     secret: ""
+  # More TSIG keys imported at start, one init container each: [{name: <key name>, secret: <Secret
+  # with key secret>}], for example one key per group of RFC 2136 clients outside the cluster.
+  # Restrict each key in the Lua update policy. Removing an item does not delete the key from the
+  # database (pdnsutil tsigkey delete <name>).
+  extraTsigKeys: []
   dnssec: false
   axfrTsig: false
   # Apex NS records added when a zone is created; keep empty here, so that a sync that reads both
@@ -140,6 +145,8 @@ pdnsPrimary:
   tsig:
     name: pdns-serve
     secret: pdns-serve-tsig
+  # More TSIG keys, as for pdnsManaged.
+  extraTsigKeys: []
   dnssec: true
   axfrTsig: true
   # Apex NS records (absolute names) added when a zone is created. Use exactly the names and TTL of

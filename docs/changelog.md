@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0
+
+- New values `pdnsManaged.extraTsigKeys` and `pdnsPrimary.extraTsigKeys`: more TSIG keys for a server,
+  each imported at start by its own init container, so that RFC 2136 clients of different trust
+  (for example cert-manager and hosts outside the cluster) use separate keys. Their Secrets are
+  generated with `generatedSecrets` and listed in the Reloader annotation like the other TSIG
+  Secrets.
+- With both values empty (the default), the rendered manifests are the same as in 1.1.0.
+
+### Upgrading from 1.1.0
+
+Nothing to change.
+
 ## 1.1.0
 
 - New value `generatedSecrets`: the chart can generate the API keys, TSIG secrets and Poweradmin

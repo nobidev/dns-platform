@@ -34,6 +34,7 @@ Create these Secrets in the release namespace first, or let the chart generate t
 | `pdns-primary-api` (value `pdnsPrimary.apiKeySecret`) | `api-key` | pdns-primary, octoDNS jobs that write it |
 | `pdns-serve-tsig` (values `pdnsServe.tsigSecret`, `pdnsPrimary.tsig.secret`) | `secret` | pdns-serve and pdns-primary init containers |
 | value `pdnsManaged.tsig.secret`, if set | `secret` | pdns-managed init container (RFC 2136 TSIG key) |
+| each `secret` of `pdnsManaged.extraTsigKeys` and `pdnsPrimary.extraTsigKeys` | `secret` | init containers `tsig-extra-<index>` of that server |
 | Secrets named in `octodns.jobs.*.env` and `.googleSecret` | as referenced | octoDNS jobs |
 | `poweradmin` (value `poweradmin.secret`) | `admin-password`, `session-key` | poweradmin |
 
@@ -146,6 +147,7 @@ These are site specific and stay in a plain manifest:
 | `pdnsManaged.enabled`, `pdnsPrimary.enabled` | `false` | Render ConfigMap, Services, StatefulSet and NetworkPolicy of the server. |
 | `pdnsManaged.apiKeySecret`, `pdnsPrimary.apiKeySecret` | `pdns-managed-api`, `pdns-primary-api` | Secret with the server's own API key (key `api-key`). |
 | `*.tsig.name`, `*.tsig.secret` | managed: empty; primary: `pdns-serve`, `pdns-serve-tsig` | TSIG key imported by the init container. |
+| `*.extraTsigKeys` | `[]` | More TSIG keys, `{name, secret}` each (Secret key `secret`), imported by one init container each (`tsig-extra-<index>`). Restrict each key in the Lua update policy. Removing an item does not delete the key from the database: run `pdnsutil tsigkey delete <name>` in the server. |
 | `*.dnssec` | managed: `false`; primary: `true` | Sign every listed zone that is not signed yet (`pdnsutil zone secure`). |
 | `*.axfrTsig` | managed: `false`; primary: `true` | Allow zone transfers signed with the TSIG key. |
 | `*.zones` | `[]` | Zones the init container creates (SOA from `default-soa-content`) when missing. |

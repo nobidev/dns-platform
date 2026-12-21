@@ -25,6 +25,7 @@ Argument: the chart context.
 {{- if $server.enabled -}}
 {{- $pairs = append $pairs (list $server.apiKeySecret "api-key") -}}
 {{- if $server.tsig.name }}{{ $pairs = append $pairs (list $server.tsig.secret "tsig") }}{{ end -}}
+{{- range $server.extraTsigKeys }}{{ $pairs = append $pairs (list .secret "tsig") }}{{ end -}}
 {{- end -}}
 {{- end -}}
 {{- if $v.pdnsServe.enabled }}{{ $pairs = append $pairs (list $v.pdnsServe.tsigSecret "tsig") }}{{ end -}}
