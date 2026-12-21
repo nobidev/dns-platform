@@ -12,9 +12,27 @@ images:
   octodns: ""
   poweradmin: docker.io/poweradmin/poweradmin:4.5.1
 
-# Name of the pre-created Secret that holds the PowerDNS API key (key: api-key).
-# Used by pdns, poweradmin, octoDNS and ExternalDNS.
+# Name of the Secret that holds the PowerDNS API key (key: api-key): pre-created, or generated
+# (generatedSecrets). Used by pdns, poweradmin, octoDNS and ExternalDNS.
 apiKeySecret: pdns-api
+
+# Generate the Secrets of the enabled components (apiKeySecret, pdnsManaged.apiKeySecret,
+# pdnsPrimary.apiKeySecret, the TSIG Secrets and poweradmin.secret) with the External Secrets
+# Operator (ESO) instead of pre-creating them: one Password generator and one ExternalSecret per Secret,
+# with refreshPolicy CreatedOnce, so that a value is created once and kept until its Secret is
+# deleted. Needs ESO upstream v1.2.0 or later (or a build whose Password generator has the fields
+# secretKeys and encoding). ESO adopts a pre-existing Secret of the same name and replaces its
+# values; delete it first, or list it in exclude to keep it pre-created (see the README).
+generatedSecrets:
+  enabled: false
+  exclude: []
+
+# Stakater Reloader: annotate each Deployment and StatefulSet with
+# secret.reloader.stakater.com/reload, listing the Secrets it reads, so that Reloader restarts it
+# when one of them changes. Rotating a generated Secret means deleting it; Reloader reacts to the
+# re-created Secret only if it runs with --reload-on-create=true (see the README).
+reloader:
+  enabled: false
 
 # Primary PowerDNS (StatefulSet pdns, Services pdns and pdns-api).
 pdns:
@@ -64,7 +82,7 @@ pdns:
 # (SOA only), because ExternalDNS does not create zones.
 pdnsManaged:
   enabled: false
-  # Pre-created Secret with this server's own API key (key: api-key).
+  # Secret with this server's own API key (key: api-key): pre-created or generated.
   apiKeySecret: pdns-managed-api
   # TSIG key imported at start for RFC 2136 updates; secret names a Secret with key secret.
   tsig:
@@ -185,7 +203,8 @@ pdnsServe:
       memory: 64Mi
     limits:
       memory: 128Mi
-  # Pre-created Secret with the TSIG secret (key: secret) used to transfer zones from the primary.
+  # Secret with the TSIG secret (key: secret) used to transfer zones from the primary: pre-created
+  # or generated.
   tsigSecret: pdns-serve-tsig
   # Service the zones are transferred from: pdns (the admin server) or pdns-primary.
   primaryService: pdns
@@ -202,7 +221,7 @@ pdnsServe:
 # Web UI (Deployment, Service, PVC, NetworkPolicy and Ingress poweradmin).
 poweradmin:
   enabled: true
-  # Pre-created Secret with keys admin-password and session-key.
+  # Secret with keys admin-password and session-key: pre-created or generated.
   secret: poweradmin
   # External URL of the UI.
   applicationUrl: https://dns.example.com

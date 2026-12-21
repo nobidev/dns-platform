@@ -39,7 +39,7 @@ flowchart LR
 | Image `dns-platform-octodns` | `ghcr.io/nobidev/dns-platform-octodns` (octoDNS, providers and the `dns_platform` extensions) |
 | Documentation | This site |
 
-Chart, images and Git tag share one version number: chart `1.0.0` uses the images tagged `1.0.0`.
+Chart, images and Git tag share one version number: chart `1.1.0` uses the images tagged `1.1.0`.
 
 ## Quick start
 
@@ -47,7 +47,7 @@ Chart, images and Git tag share one version number: chart `1.0.0` uses the image
 helm repo add dns-platform https://nobidev.github.io/dns-platform
 helm repo update
 helm upgrade --install dns-platform dns-platform/dns-platform \
-  --version 1.0.0 --namespace dns-system --create-namespace -f my-values.yaml
+  --version 1.1.0 --namespace dns-system --create-namespace -f my-values.yaml
 ```
 
 Create the Secrets listed in [Installation](installation.md) first.

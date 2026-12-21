@@ -15,6 +15,9 @@ kind: Deployment
 metadata:
   name: pdns-serve
   namespace: {{ .Release.Namespace }}
+  {{- with include "dns-platform.reloaderAnnotations" (dict "root" . "secrets" (list .Values.pdnsServe.tsigSecret)) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   replicas: {{ .Values.pdnsServe.replicas }}
   selector:

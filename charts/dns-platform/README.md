@@ -19,13 +19,13 @@ Every server has exactly one writer:
 
 Object names are fixed (`pdns`, `pdns-api`, `pdns-managed`, `pdns-managed-api`, `pdns-primary`, `pdns-primary-api`,
 `pdns-serve`, `poweradmin`, `octodns`, `external-dns`, `dns-platform`), except the CronJobs, named after the keys of `octodns.jobs`;
-everything is created in the release namespace. The chart adds no labels of its own and only one annotation (`helm.sh/resource-policy: keep`, see
-`keepOnUninstall`), so objects that already exist with the same manifests can be adopted with
+everything is created in the release namespace. The chart adds no labels of its own and only the annotations
+`helm.sh/resource-policy: keep` (see `keepOnUninstall`) and, with `reloader.enabled`, `secret.reloader.stakater.com/reload`, so objects that already exist with the same manifests can be adopted with
 `helm upgrade --install --take-ownership` (see "Adopting existing objects").
 
 ## Prerequisites
 
-Secrets are not created by the chart; create them in the release namespace first.
+Create these Secrets in the release namespace first, or let the chart generate them (see "Generated Secrets").
 
 | Secret | Keys | Used by |
 | --- | --- | --- |
@@ -45,10 +45,51 @@ The TLS Secret of the Ingress (`poweradmin.ingress.tlsSecretName`) is expected t
 - The Flux CRDs (`source.toolkit.fluxcd.io/v1` `HelmRepository`, `helm.toolkit.fluxcd.io/v2` `HelmRelease`) must
   exist when `externalDns.enabled` is true.
 
+## Generated Secrets
+
+With `generatedSecrets.enabled: true` the chart renders, for each Secret of an enabled component in the table above
+(not the octoDNS and TLS Secrets), an External Secrets Operator `Password` generator and an `ExternalSecret` of the
+same name with `refreshPolicy: CreatedOnce`. ESO creates the Secret with random values (API keys: 48 letters and
+digits; TSIG secrets: base64 of 32 letters and digits; Poweradmin: 32 letters and digits for each key) and does not
+change it afterwards. The values never pass through Helm or Git.
+
+- Requirements: ESO upstream v1.2.0 or later (or a vendor build of it): the `external-secrets.io/v1` API with
+  `spec.refreshPolicy`, and a `generators.external-secrets.io/v1alpha1` `Password` generator with the fields
+  `secretKeys` and `encoding`. Older versions drop these fields and write the single key `password`, which no
+  reader expects. Check with `kubectl explain passwords.generators.external-secrets.io.spec`.
+- A pre-created Secret of the same name is adopted by ESO, which replaces its values. Either delete it right
+  before the upgrade that enables generation, then restart its readers, or list it in `generatedSecrets.exclude`
+  to keep it pre-created.
+- To rotate a generated Secret, delete it: ESO creates it again with new values. Restart its readers (or let
+  Reloader do it, below). Do not edit a generated Secret: ESO notices the change and generates new values; to set
+  a value of your own, list the Secret in `exclude` and manage it yourself.
+- TSIG: `pdnsServe.tsigSecret` is imported at start by `pdns-serve` and, with `pdnsServe.primaryService:
+  pdns-primary`, by `pdns-primary` (restart `pdns-primary` first). The admin server `pdns` imports no TSIG key: with
+  `primaryService: pdns`, list `pdnsServe.tsigSecret` in `exclude` and manage the key in `pdns` yourself, or zone
+  transfers to `pdns-serve` fail after generation.
+- `poweradmin.secret`: Poweradmin creates its admin user with `admin-password` only when the user does not exist. On
+  an existing installation, set the admin password in Poweradmin to the generated value once.
+- Leaving generation for a Secret (adding it to `exclude`, or turning `generatedSecrets` off) removes its
+  `ExternalSecret` from the release. With `keepOnUninstall: false` Helm deletes it, and Kubernetes then deletes the
+  owned Secret: copy the Secret first, or delete the `ExternalSecret` yourself with `--cascade=orphan`. With
+  `keepOnUninstall: true` the objects stay, no longer managed by Helm; delete them the same way.
+- Secrets copied to other namespaces (for example the TSIG key of a cert-manager issuer) must reference the generated
+  Secret, for example with an `ExternalSecret` of the `kubernetes` provider.
+
+## Reloader
+
+With `reloader.enabled: true` each Deployment and StatefulSet gets `secret.reloader.stakater.com/reload` with the
+Secrets it reads, so that [Reloader](https://github.com/stakater/Reloader) restarts it when one of them changes.
+Rotation by deleting a generated Secret creates a new Secret; Reloader reacts to that only when it runs with
+`--reload-on-create=true` (the default is false). Under a GitOps controller that corrects drift, run Reloader with
+`--reload-strategy=annotations`, as its README recommends. CronJobs read their Secrets at each run and need no restart. ExternalDNS is configured in
+`externalDns.release.values`; add the annotation there if it reads a generated Secret.
+
 ## Uninstalling
 
-With `keepOnUninstall: true` (the default), `helm uninstall` keeps the Poweradmin database PVC and the ExternalDNS
-`HelmRelease`. Everything else is deleted, including the `DNSEndpoint` objects. The kept `HelmRelease` then points
+With `keepOnUninstall: true` (the default), `helm uninstall` keeps the Poweradmin database PVC, the ExternalDNS
+`HelmRelease` and, with `generatedSecrets.enabled`, the `Password` and `ExternalSecret` objects (so the generated
+Secrets stay). Everything else is deleted, including the `DNSEndpoint` objects. The kept `HelmRelease` then points
 to a deleted `HelmRepository`: ExternalDNS keeps running but is no longer reconciled until the chart is installed
 again under the same release name, which adopts it. The annotation also stops Helm from deleting these two objects
 on upgrade: with `externalDns.enabled: false` the `HelmRelease` must be deleted by hand. The PVC of the PowerDNS primary is a
@@ -69,7 +110,7 @@ These are site specific and stay in a plain manifest:
 - OpenShift `DNS` object `default` (`operator.openshift.io/v1`), if the cluster DNS operator must tolerate all nodes.
 - MetalLB `IPAddressPool` and `BGPAdvertisement` for the address of `pdns-serve`; reference them with the annotations in
   `pdnsServe.service.annotations` (for example `metallb.io/address-pool`, `metallb.io/loadBalancerIPs`).
-- The Secrets listed above.
+- The Secrets listed above, unless the chart generates them.
 
 ## Values
 
@@ -80,6 +121,9 @@ These are site specific and stay in a plain manifest:
 | `images.octodns` | `""` | octoDNS image of the jobs; empty = `dns-platform-octodns` of this chart version (octoDNS, the PowerDNS, Cloudflare and Google Cloud DNS providers and the `dns_platform` package). Pin a digest. |
 | `images.poweradmin` | `docker.io/poweradmin/poweradmin:4.5.1` | PowerAdmin image. |
 | `apiKeySecret` | `pdns-api` | Secret with the PowerDNS API key (key `api-key`). |
+| `generatedSecrets.enabled` | `false` | Generate the Secrets of the enabled components with ESO (see "Generated Secrets"). |
+| `generatedSecrets.exclude` | `[]` | Secret names that stay pre-created; each must be a Secret of an enabled component. |
+| `reloader.enabled` | `false` | Annotate the Deployments and StatefulSets for Reloader (see "Reloader"). |
 | `pdns.enabled` | `true` | Render ConfigMap, Services, StatefulSet and NetworkPolicy `pdns`. |
 | `pdns.replicas` | `1` | StatefulSet replicas. |
 | `pdns.affinity` | `{}` | Pod `affinity`, rendered as is. |
@@ -136,7 +180,7 @@ These are site specific and stay in a plain manifest:
 | `externalDns.release.values` | `{}` | Values of the external-dns chart, rendered as is. |
 | `openshift.sccRoleBinding.enabled` | `false` | RoleBinding `system:openshift:scc:nonroot-v2`. |
 | `openshift.sccRoleBinding.serviceAccount` | `external-dns` | Service account that receives the SCC. |
-| `keepOnUninstall` | `true` | Annotate the Poweradmin PVC and the ExternalDNS `HelmRelease` with `helm.sh/resource-policy: keep`. |
+| `keepOnUninstall` | `true` | Annotate the Poweradmin PVC, the ExternalDNS `HelmRelease` and the generated `Password` and `ExternalSecret` objects with `helm.sh/resource-policy: keep`. |
 
 Config file values (`pdns.config`, `octodns.config`) are inserted as data, so `{{ ... }}` inside them (for example the
 Jinja template `api.conf.j2`) is not interpreted by Helm.
@@ -146,11 +190,11 @@ Jinja template `api.conf.j2`) is not interpreted by Helm.
 From the Helm repository on GitHub Pages:
 
     helm repo add dns-platform https://nobidev.github.io/dns-platform
-    helm upgrade --install dns-platform dns-platform/dns-platform --version 1.0.0 -n dns-system -f my-values.yaml
+    helm upgrade --install dns-platform dns-platform/dns-platform --version 1.1.0 -n dns-system -f my-values.yaml
 
 Or from the OCI registry:
 
-    helm upgrade --install dns-platform oci://ghcr.io/nobidev/charts/dns-platform --version 1.0.0 -n dns-system -f my-values.yaml
+    helm upgrade --install dns-platform oci://ghcr.io/nobidev/charts/dns-platform --version 1.1.0 -n dns-system -f my-values.yaml
 
 ## Upgrading from 0.x
 

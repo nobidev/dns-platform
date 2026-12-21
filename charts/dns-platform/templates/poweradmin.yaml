@@ -25,6 +25,9 @@ kind: Deployment
 metadata:
   name: poweradmin
   namespace: {{ .Release.Namespace }}
+  {{- with include "dns-platform.reloaderAnnotations" (dict "root" . "secrets" (list .Values.apiKeySecret .Values.poweradmin.secret)) }}
+  {{- . | nindent 2 }}
+  {{- end }}
   labels:
     app: poweradmin
 spec:

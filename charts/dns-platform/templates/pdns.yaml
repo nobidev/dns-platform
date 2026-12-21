@@ -44,6 +44,9 @@ kind: StatefulSet
 metadata:
   name: pdns
   namespace: {{ .Release.Namespace }}
+  {{- with include "dns-platform.reloaderAnnotations" (dict "root" . "secrets" (list .Values.apiKeySecret)) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   serviceName: pdns
   replicas: {{ .Values.pdns.replicas }}

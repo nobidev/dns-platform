@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0
+
+- New value `generatedSecrets`: the chart can generate the API keys, TSIG secrets and Poweradmin
+  Secret with External Secrets Operator `Password` generators and `ExternalSecret` objects
+  (`refreshPolicy: CreatedOnce`) instead of requiring pre-created Secrets. Off by default.
+- New value `reloader`: annotates the Deployments and StatefulSets with
+  `secret.reloader.stakater.com/reload` for the Secrets they read. Off by default.
+- With both values off, the rendered manifests are the same as in 1.0.0.
+
+### Upgrading from 1.0.0
+
+Nothing to change. To generate existing Secrets, delete each one right before the upgrade that
+enables `generatedSecrets` (or list it in `generatedSecrets.exclude`), then restart its readers;
+on an existing Poweradmin, set the admin password to the generated value once.
+
 ## 1.0.0
 
 - New container image `dns-platform-pdns`: PowerDNS Authoritative 5.1.8 with the commands

@@ -55,6 +55,9 @@ kind: StatefulSet
 metadata:
   name: {{ $name }}
   namespace: {{ $root.Release.Namespace }}
+  {{- with include "dns-platform.reloaderAnnotations" (dict "root" $root "secrets" (list $v.apiKeySecret (ternary $v.tsig.secret "" (not (empty $v.tsig.name))))) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   serviceName: {{ $name }}
   replicas: 1

@@ -46,6 +46,7 @@ jobs:
       - run: helm lint --strict charts/dns-platform
       - run: helm lint --strict charts/dns-platform -f ci/values-full.yaml
       - run: helm template dns-platform charts/dns-platform -n dns-system -f ci/values-full.yaml > /dev/null
+      - run: helm template dns-platform charts/dns-platform -n dns-system -f ci/values-full.yaml --set generatedSecrets.enabled=true --set reloader.enabled=true > /dev/null
 
   images:
     runs-on: ubuntu-24.04
