@@ -21,6 +21,7 @@ pdnsServe:
 poweradmin:
   ingress:
     enabled: true
+    className: openshift-default
 octodns:
   enabled: true
   config:

@@ -258,6 +258,8 @@ poweradmin:
   ingress:
     enabled: false
     host: dns.example.com
+    # spec.ingressClassName; empty leaves it unset. On OpenShift, use openshift-default.
+    className: ""
     # For example cert-manager.io/cluster-issuer.
     annotations: {}
     tlsSecretName: poweradmin-tls

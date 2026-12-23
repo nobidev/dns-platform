@@ -154,6 +154,9 @@ metadata:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
+  {{- with .Values.poweradmin.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
   tls:
   - hosts:
     - {{ .Values.poweradmin.ingress.host }}

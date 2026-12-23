@@ -28,7 +28,7 @@ flowchart LR
 
 ```bash
 helm repo add dns-platform https://nobidev.github.io/dns-platform
-helm upgrade --install dns-platform dns-platform/dns-platform --version 1.1.0 \
+helm upgrade --install dns-platform dns-platform/dns-platform --version 1.3.0 \
   -n dns-system -f my-values.yaml
 ```
 

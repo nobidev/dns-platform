@@ -72,14 +72,14 @@ octodns:
 helm repo add dns-platform https://nobidev.github.io/dns-platform
 helm repo update
 helm upgrade --install dns-platform dns-platform/dns-platform \
-  --version 1.1.0 -n dns-system -f my-values.yaml
+  --version 1.3.0 -n dns-system -f my-values.yaml
 ```
 
 The same chart is available as an OCI artifact:
 
 ```bash
 helm upgrade --install dns-platform oci://ghcr.io/nobidev/charts/dns-platform \
-  --version 1.1.0 -n dns-system -f my-values.yaml
+  --version 1.3.0 -n dns-system -f my-values.yaml
 ```
 
 On a new cluster, install first with `dnsEndpoints: {}`: the `DNSEndpoint` CRD comes with

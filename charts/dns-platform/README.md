@@ -166,6 +166,7 @@ These are site specific and stay in a plain manifest:
 | `poweradmin.networkPolicy.enabled` | `true` | Admit only the OpenShift router and host-network namespaces. Disable on other distributions. |
 | `poweradmin.ingress.enabled` | `false` | Render the Ingress. |
 | `poweradmin.ingress.host` | `dns.example.com` | Host of the Ingress and of its TLS entry. |
+| `poweradmin.ingress.className` | `""` | `spec.ingressClassName`; empty leaves it unset. On OpenShift, use `openshift-default`. |
 | `poweradmin.ingress.annotations` | `{}` | Ingress annotations (for example `cert-manager.io/cluster-issuer`). |
 | `poweradmin.ingress.tlsSecretName` | `poweradmin-tls` | TLS Secret name. |
 | `octodns.enabled` | `false` | Render ConfigMap `octodns` and the CronJobs. |
@@ -192,11 +193,11 @@ Jinja template `api.conf.j2`) is not interpreted by Helm.
 From the Helm repository on GitHub Pages:
 
     helm repo add dns-platform https://nobidev.github.io/dns-platform
-    helm upgrade --install dns-platform dns-platform/dns-platform --version 1.1.0 -n dns-system -f my-values.yaml
+    helm upgrade --install dns-platform dns-platform/dns-platform --version 1.3.0 -n dns-system -f my-values.yaml
 
 Or from the OCI registry:
 
-    helm upgrade --install dns-platform oci://ghcr.io/nobidev/charts/dns-platform --version 1.1.0 -n dns-system -f my-values.yaml
+    helm upgrade --install dns-platform oci://ghcr.io/nobidev/charts/dns-platform --version 1.3.0 -n dns-system -f my-values.yaml
 
 ## Upgrading from 0.x
 

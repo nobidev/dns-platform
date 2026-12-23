@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.0
+
+- New value `poweradmin.ingress.className`: sets `spec.ingressClassName` of the Poweradmin Ingress.
+  On OpenShift, use `openshift-default`: an Ingress that has had no class for a day raises the
+  alert `IngressWithoutClassName`.
+- With the value empty (the default), the rendered manifests are the same as in 1.2.0, except for
+  the image tags, which follow the chart version.
+
+### Upgrading from 1.2.0
+
+Nothing to change.
+
 ## 1.2.0
 
 - New values `pdnsManaged.extraTsigKeys` and `pdnsPrimary.extraTsigKeys`: more TSIG keys for a server,
